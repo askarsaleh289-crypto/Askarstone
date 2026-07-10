@@ -3,7 +3,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
-import db from "./db.js";
+import { checkDbConnection } from "./db.js";
 import stoneAIRoute from "./routes/stoneAI.js";
 
 
@@ -18,8 +18,38 @@ const __dirname = path.dirname(__filename);
 dotenv.config();
 const app = express();
 app.set("trust proxy", 1);
+const allowedOrigins = (process.env.FRONTEND_URL || "http://localhost:3000")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true;
+
+  const normalizedOrigin = origin.replace(/\/+$/, "");
+  let hostname = "";
+
+  try {
+    hostname = new URL(normalizedOrigin).hostname;
+  } catch {
+    return false;
+  }
+
+  return (
+    allowedOrigins.includes(normalizedOrigin) ||
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname.endsWith(".vercel.app")
+  );
+};
+
 app.use(cors({
-  origin: process.env.FRONTEND_URL || true,
+  origin(origin, callback) {
+    if (isAllowedOrigin(origin)) {
+      return callback(null, true);
+    }
+
+    return callback(new Error("Not allowed by CORS"));
+  },
   credentials: true,
 }));
 app.use(express.json());
@@ -32,8 +62,13 @@ app.use("/api/projects", projectRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/stone-ai", stoneAIRoute);
-app.get("/api/health", (req, res) => {
-  res.json({ ok: true });
+app.get("/api/health", async (req, res) => {
+  const database = await checkDbConnection();
+  res.status(database.ok ? 200 : 503).json({
+    ok: database.ok,
+    server: true,
+    database,
+  });
 });
 
 const PORT = process.env.PORT || 5000;

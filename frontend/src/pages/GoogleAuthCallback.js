@@ -22,7 +22,7 @@ export default function GoogleAuthCallback() {
 
     if (token && encodedUser) {
       try {
-        const user = JSON.parse(decodeURIComponent(encodedUser));
+        const user = JSON.parse(encodedUser);
         localStorage.setItem("token", token);
         localStorage.setItem("user", JSON.stringify(user));
         localStorage.setItem("currentUser", String(user.id || user.email || user.name));

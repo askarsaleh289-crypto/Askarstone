@@ -17,4 +17,13 @@ try {
   console.error("❌ DB Connection Error:", err.message);
 }
 
+export async function checkDbConnection() {
+  try {
+    await db.query("SELECT 1");
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
 export default db;
