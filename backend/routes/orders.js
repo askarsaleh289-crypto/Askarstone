@@ -3,16 +3,20 @@ import db from "../db.js";
 import { verifyToken, isAdmin } from "../middleware/auth.js";
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 import { generateInvoice } from "../utils/generateInvoice.js";
 import sendEmail from "../utils/sendEmail.js";
 
 const router = express.Router();
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const BACKEND_ROOT = path.resolve(__dirname, "..");
 const DELIVERY_WINDOW = "2-5 business days after admin confirmation";
 const ASKAR_LOGO_PATH = "/images/WhatsApp Image 2026-06-07 at 3.45.29 AM.jpeg";
-const SIGNATURE_PATH = path.resolve(process.cwd(), "assets", "signature.png");
+const SIGNATURE_PATH = path.join(BACKEND_ROOT, "assets", "signature.png");
 function getFrontendPublicPath(assetPath) {
   return path.resolve(
-    process.cwd(),
+    BACKEND_ROOT,
     "..",
     "frontend",
     "public",
@@ -172,7 +176,7 @@ async function sendConfirmedOrderInvoice(orderId, transactionId) {
     </tr>
   `).join("");
 
-  const invoicesDir = path.join(process.cwd(), "invoices");
+  const invoicesDir = path.join(BACKEND_ROOT, "invoices");
   if (!fs.existsSync(invoicesDir)) fs.mkdirSync(invoicesDir);
 
   const templatePath = path.join(invoicesDir, "invoice.html");

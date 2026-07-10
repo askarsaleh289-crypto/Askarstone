@@ -2,15 +2,20 @@ import express from "express";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { fileURLToPath } from "url";
 import db from "../db.js";
 import { verifyToken, isAdmin } from "../middleware/auth.js";
 
 const router = express.Router();
-const BASE_URL =
-  process.env.BACKEND_URL ||
-  "https://askarstone-production.up.railway.app";
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const BACKEND_ROOT = path.resolve(__dirname, "..");
 
-const UPLOAD_DIR = path.join(process.cwd(), "uploads", "products");
+function getBackendUrl(req) {
+  return (process.env.BACKEND_URL || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "");
+}
+
+const UPLOAD_DIR = path.join(BACKEND_ROOT, "uploads", "products");
 if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const storage = multer.diskStorage({
@@ -37,7 +42,7 @@ router.get("/", async (req, res) => {
       p.variants = variants.map(v => ({
         ...v,
         imageUrl: v.image
-          ? `${BASE_URL}/uploads/products/${v.image}`
+          ? `${getBackendUrl(req)}/uploads/products/${encodeURIComponent(v.image)}`
           : null,
       }));
     }
@@ -70,7 +75,7 @@ router.get("/:id", async (req, res) => {
     product.variants = variants.map(v => ({
       ...v,
       imageUrl: v.image
-        ? `${BASE_URL}/uploads/products/${v.image}`
+        ? `${getBackendUrl(req)}/uploads/products/${encodeURIComponent(v.image)}`
         : null,
     }));
 

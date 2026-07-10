@@ -10,12 +10,32 @@ export default function GoogleAuthCallback() {
   useEffect(() => {
     const code = searchParams.get("code");
     const error = searchParams.get("error");
+    const token = searchParams.get("token");
+    const encodedUser = searchParams.get("user");
 
     if (error) {
       console.error("Google OAuth error:", error);
       toast.error("Google sign-in failed. Redirecting to login...");
       setTimeout(() => navigate("/login"), 2000);
       return;
+    }
+
+    if (token && encodedUser) {
+      try {
+        const user = JSON.parse(decodeURIComponent(encodedUser));
+        localStorage.setItem("token", token);
+        localStorage.setItem("user", JSON.stringify(user));
+        localStorage.setItem("currentUser", String(user.id || user.email || user.name));
+
+        toast.success(`Welcome, ${user.name}!`);
+        navigate(getPostLoginPath(user));
+        return;
+      } catch (err) {
+        console.error("Google callback user parse error:", err);
+        toast.error("Google sign-in returned invalid user data.");
+        setTimeout(() => navigate("/login"), 2000);
+        return;
+      }
     }
 
     if (!code) {
@@ -33,7 +53,7 @@ export default function GoogleAuthCallback() {
           // Store token and user
           localStorage.setItem("token", data.token);
           localStorage.setItem("user", JSON.stringify(data.user));
-          localStorage.setItem("currentUser", JSON.stringify(data.user));
+          localStorage.setItem("currentUser", String(data.user.id || data.user.email || data.user.name));
 
           toast.success(`Welcome, ${data.user.name}!`);
           navigate(getPostLoginPath(data.user));

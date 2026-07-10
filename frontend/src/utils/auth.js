@@ -1,3 +1,5 @@
+import { API_BASE_URL } from "../api";
+
 export function readStoredUser() {
   const raw = localStorage.getItem("user");
   if (!raw) return null;
@@ -45,15 +47,7 @@ export function clearCart(user) {
 }
 
 export function continueWithGoogle(toast) {
-  const apiUrl = process.env.REACT_APP_API_URL || "";
-  if (!apiUrl) {
-    const message = "API URL is not configured for Google callback.";
-    if (toast) toast.error(message);
-    console.error(message);
-    return;
-  }
-
-  window.location.assign(`${apiUrl}/auth/google`);
+  window.location.assign(`${API_BASE_URL}/auth/google`);
 }
 
 export function handleGoogleCallback(code, toast) {
@@ -63,14 +57,7 @@ export function handleGoogleCallback(code, toast) {
     return Promise.reject(error);
   }
 
-  const apiUrl = process.env.REACT_APP_API_URL || "";
-  if (!apiUrl) {
-    const error = new Error("API URL is not configured for Google callback.");
-    toast.error(error.message);
-    return Promise.reject(error);
-  }
-
-  return fetch(`${apiUrl}/auth/google-callback`, {
+  return fetch(`${API_BASE_URL}/auth/google-callback`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code }),

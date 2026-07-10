@@ -1,13 +1,18 @@
 import express from "express";
 import multer from "multer";
 import path from "path";
+import fs from "fs";
+import { fileURLToPath } from "url";
 import db from "../db.js";
 import { verifyToken, isAdmin } from "../middleware/auth.js";
 import sendEmail from "../utils/sendEmail.js";
 
 
 const router = express.Router();
-const UPLOAD_DIR = path.join(process.cwd(), "uploads","contact");
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const UPLOAD_DIR = path.join(__dirname, "..", "uploads", "contact");
+if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOAD_DIR),
   filename: (req, file, cb) => cb(null, Date.now() + "-" + file.originalname.replace(/\s+/g, "_"))

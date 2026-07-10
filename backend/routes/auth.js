@@ -2,7 +2,7 @@ import express from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
-import fetch from "node-fetch";
+import axios from "axios";
 import db from "../db.js";
 import dotenv from "dotenv";
 import sendEmail from "../utils/sendEmail.js";
@@ -27,6 +27,106 @@ function getFrontendUrl(req) {
     req.headers.origin ||
     "http://localhost:3000"
   ).replace(/\/+$/, "");
+}
+
+async function exchangeGoogleCode(code) {
+  if (!code) {
+    const err = new Error("Missing code");
+    err.status = 400;
+    throw err;
+  }
+
+  const tokenParams = new URLSearchParams();
+  tokenParams.append("code", code);
+  tokenParams.append("client_id", process.env.GOOGLE_CLIENT_ID);
+  tokenParams.append("client_secret", process.env.GOOGLE_CLIENT_SECRET);
+  tokenParams.append("redirect_uri", process.env.GOOGLE_REDIRECT_URI);
+  tokenParams.append("grant_type", "authorization_code");
+
+  let tokenData;
+  try {
+    const response = await axios.post(
+      "https://oauth2.googleapis.com/token",
+      tokenParams.toString(),
+      { headers: { "Content-Type": "application/x-www-form-urlencoded" } }
+    );
+    tokenData = response.data;
+  } catch (err) {
+    const authErr = new Error("Google token exchange failed");
+    authErr.status = 401;
+    authErr.details = err.response?.data || err.message;
+    throw authErr;
+  }
+
+  if (!tokenData.id_token) {
+    const err = new Error("Google token exchange failed");
+    err.status = 401;
+    err.details = tokenData;
+    throw err;
+  }
+
+  let profile;
+  try {
+    const infoRes = await axios.get(
+      "https://www.googleapis.com/oauth2/v3/tokeninfo",
+      { params: { id_token: tokenData.id_token } }
+    );
+    profile = infoRes.data;
+  } catch (err) {
+    const profileErr = new Error("Google profile failed");
+    profileErr.status = 401;
+    profileErr.details = err.response?.data || err.message;
+    throw profileErr;
+  }
+
+  if (!profile.email) {
+    const err = new Error("Google profile failed");
+    err.status = 401;
+    throw err;
+  }
+
+  const { email, name } = profile;
+
+  const [rows] = await db.query(
+    "SELECT * FROM users WHERE email = ?",
+    [email]
+  );
+
+  let user;
+
+  if (rows.length) {
+    user = rows[0];
+  } else {
+    const hash = await bcrypt.hash(
+      crypto.randomBytes(16).toString("hex"),
+      10
+    );
+
+    await db.query(
+      "INSERT INTO users (name, email, password, is_verified) VALUES (?, ?, ?, 1)",
+      [name || email.split("@")[0], email, hash]
+    );
+
+    const [newUser] = await db.query(
+      "SELECT * FROM users WHERE email = ?",
+      [email]
+    );
+
+    user = newUser[0];
+  }
+
+  const token = jwt.sign(
+    {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      is_admin: user.is_admin,
+    },
+    process.env.JWT_SECRET,
+    { expiresIn: "1d" }
+  );
+
+  return { token, user: publicUser(user) };
 }
 
 //
@@ -61,92 +161,31 @@ router.get("/google", (req, res) => {
 //
 router.get("/google-callback", async (req, res) => {
   try {
-    const { code } = req.query;
-
-    if (!code) return res.status(400).json({ error: "Missing code" });
-
-    const tokenParams = new URLSearchParams();
-    tokenParams.append("code", code);
-    tokenParams.append("client_id", process.env.GOOGLE_CLIENT_ID);
-    tokenParams.append("client_secret", process.env.GOOGLE_CLIENT_SECRET);
-    tokenParams.append("redirect_uri", process.env.GOOGLE_REDIRECT_URI);
-    tokenParams.append("grant_type", "authorization_code");
-
-    const response = await fetch(
-      "https://oauth2.googleapis.com/token",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: tokenParams.toString(),
-      }
-    );
-
-    const tokenData = await response.json();
-
-    if (!response.ok || !tokenData.id_token) {
-      return res.status(401).json({
-        error: "Google token exchange failed",
-        details: tokenData,
-      });
-    }
-
-    const infoRes = await fetch(
-      `https://www.googleapis.com/oauth2/v3/tokeninfo?id_token=${tokenData.id_token}`
-    );
-
-    const profile = await infoRes.json();
-
-    if (!infoRes.ok || !profile.email) {
-      return res.status(401).json({ error: "Google profile failed" });
-    }
-
-    const { email, name } = profile;
-
-    const [rows] = await db.query(
-      "SELECT * FROM users WHERE email = ?",
-      [email]
-    );
-
-    let user;
-
-    if (rows.length) {
-      user = rows[0];
-    } else {
-      const hash = await bcrypt.hash(
-        crypto.randomBytes(16).toString("hex"),
-        10
-      );
-
-      await db.query(
-        "INSERT INTO users (name, email, password, is_verified) VALUES (?, ?, ?, 1)",
-        [name || email.split("@")[0], email, hash]
-      );
-
-      const [newUser] = await db.query(
-        "SELECT * FROM users WHERE email = ?",
-        [email]
-      );
-
-      user = newUser[0];
-    }
-
-    const token = jwt.sign(
-      {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        is_admin: user.is_admin,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "1d" }
-    );
+    const { token, user } = await exchangeGoogleCode(req.query.code);
+    const encodedUser = encodeURIComponent(JSON.stringify(user));
 
     return res.redirect(
-      `${getFrontendUrl(req)}/auth-success?token=${token}`
+      `${getFrontendUrl(req)}/auth/google-callback?token=${encodeURIComponent(token)}&user=${encodedUser}`
     );
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: "Server error" });
+    res.status(err.status || 500).json({
+      error: err.message || "Server error",
+      details: err.details,
+    });
+  }
+});
+
+router.post("/google-callback", async (req, res) => {
+  try {
+    const { token, user } = await exchangeGoogleCode(req.body.code);
+    res.json({ token, user });
+  } catch (err) {
+    console.error(err);
+    res.status(err.status || 500).json({
+      error: err.message || "Server error",
+      details: err.details,
+    });
   }
 });
 
